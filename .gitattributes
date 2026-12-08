@@ -5,3 +5,5 @@
 
 # Recorded by `just record-regress`
 crates/pgls_postgres_regress/data/** linguist-generated
+# The checked-in output of `tree-sitter generate`: kept byte for byte, not diffed.
+crates/pgls_treesitter_grammar/generated/** -text -diff linguist-generated

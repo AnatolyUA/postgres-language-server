@@ -78,7 +78,7 @@ impl AncestorTracker {
 
     pub(super) fn register<'a>(&mut self, node: tree_sitter::Node<'a>, position: usize) {
         let ancestor_node = AncestorNode {
-            kind: node.kind(),
+            kind: crate::kind_name(node.kind_id()),
             field: self.next_field.take(),
         };
 
@@ -88,6 +88,7 @@ impl AncestorTracker {
                 .zip(node.children(&mut node.walk()))
                 .find(|(_, n)| n == &child_on_cursor)
                 .and_then(|(idx, _)| node.field_name_for_child(idx))
+                .and_then(crate::field_name)
         }
 
         self.ancestors.push(ancestor_node);

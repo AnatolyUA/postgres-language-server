@@ -584,9 +584,9 @@ impl<'a> TreesitterContext<'a> {
         };
 
         let language: Language = pgls_treesitter_grammar::LANGUAGE.into();
-        if let Some(mut lookahead_iterator) = language.lookahead_iterator(parse_state) {
+        if let Some(lookahead_iterator) = language.lookahead_iterator(parse_state) {
             self.possible_keywords_at_position = lookahead_iterator
-                .iter_names()
+                .map(crate::kind_name)
                 .filter_map(|kw| kw.strip_prefix("keyword_"))
                 .collect();
         }
@@ -1293,7 +1293,7 @@ mod tests {
                     server_version_num: None,
                 };
 
-                TreesitterContext::new(params).node_under_cursor.kind()
+                crate::kind_name(TreesitterContext::new(params).node_under_cursor.kind_id())
             })
             .expect("spawns the test thread")
             .join()

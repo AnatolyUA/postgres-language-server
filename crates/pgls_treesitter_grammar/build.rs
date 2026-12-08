@@ -34,8 +34,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         !parser_path.exists() || !node_types_path.exists() || read_stamp(&stamp_path) != stamp;
 
     if should_regenerate {
-        generate_grammar(&grammar_file, &config_file, &generated_dir);
+        let checked_in = manifest_dir.join("generated");
+        if checked_in_matches(&checked_in, &grammar_file, &config_file) {
+            copy_checked_in(&checked_in, &generated_dir)?;
+        } else {
+            generate_grammar(&grammar_file, &config_file, &generated_dir);
+        }
         std::fs::write(&stamp_path, &stamp)?;
+    }
+
+    println!("cargo:rerun-if-env-changed=PGLS_WRITE_CHECKED_IN_GRAMMAR");
+    if std::env::var_os("PGLS_WRITE_CHECKED_IN_GRAMMAR").is_some() {
+        generate_grammar(&grammar_file, &config_file, &generated_dir);
+        write_checked_in(
+            &manifest_dir.join("generated"),
+            &generated_dir,
+            &grammar_file,
+            &config_file,
+        )?;
     }
 
     let mut c_config = cc::Build::new();
@@ -62,6 +78,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     c_config.compile("tree_sitter_pgls");
     Ok(())
+}
+
+/// The files of `tree-sitter generate`'s output that the build uses, relative to its output
+/// directory. A checked-in copy of them lets the crate build without the tree-sitter CLI.
+const CHECKED_IN_FILES: [&str; 5] = [
+    "parser.c",
+    "node-types.json",
+    "tree_sitter/parser.h",
+    "tree_sitter/alloc.h",
+    "tree_sitter/array.h",
+];
+
+/// The file in the checked-in copy that holds [`source_hash`] of the grammar it was generated
+/// from.
+const CHECKED_IN_HASH: &str = "source-hash";
+
+/// A hash of the grammar's sources that is the same on every machine and toolchain (FNV-1a over
+/// their bytes), unlike [`compute_stamp`].
+fn source_hash(files: [&Path; 2]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for file in files {
+        let contents = std::fs::read(file).unwrap_or_else(|error| {
+            panic!("Failed to read {}: {error}", file.display());
+        });
+        // Line endings as checked out (`core.autocrlf`) must not change the hash.
+        for byte in contents.into_iter().filter(|byte| *byte != b'\r') {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
+}
+
+/// Whether `checked_in` holds every generated file, generated from the current grammar.
+fn checked_in_matches(checked_in: &Path, grammar_file: &Path, config_file: &Path) -> bool {
+    println!(
+        "cargo:rerun-if-changed={}",
+        checked_in.join(CHECKED_IN_HASH).display()
+    );
+    let recorded = std::fs::read_to_string(checked_in.join(CHECKED_IN_HASH)).unwrap_or_default();
+    recorded.trim() == source_hash([grammar_file, config_file])
+        && CHECKED_IN_FILES
+            .iter()
+            .all(|file| checked_in.join(file).is_file())
+}
+
+fn copy_checked_in(checked_in: &Path, generated_dir: &Path) -> std::io::Result<()> {
+    for file in CHECKED_IN_FILES {
+        let target = generated_dir.join(file);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(checked_in.join(file), target)?;
+    }
+    Ok(())
+}
+
+/// Writes the checked-in copy from a fresh `tree-sitter generate` output, when
+/// `PGLS_WRITE_CHECKED_IN_GRAMMAR` is set.
+fn write_checked_in(
+    checked_in: &Path,
+    generated_dir: &Path,
+    grammar_file: &Path,
+    config_file: &Path,
+) -> std::io::Result<()> {
+    for file in CHECKED_IN_FILES {
+        let target = checked_in.join(file);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(generated_dir.join(file), target)?;
+    }
+    std::fs::write(
+        checked_in.join(CHECKED_IN_HASH),
+        source_hash([grammar_file, config_file]) + "\n",
+    )
 }
 
 fn compute_stamp(files: [&Path; 2]) -> String {

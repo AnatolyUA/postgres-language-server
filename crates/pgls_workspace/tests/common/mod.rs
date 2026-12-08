@@ -115,12 +115,12 @@ pub(crate) fn count_native_allocations() {
     // SAFETY: called before any tree-sitter allocation of the test, and the functions are a
     // complete malloc/calloc/realloc/free family.
     SET.call_once(|| unsafe {
-        tree_sitter::set_allocator(
-            Some(native_malloc),
-            Some(native_calloc),
-            Some(native_realloc),
-            Some(native_free),
-        );
+        tree_sitter::set_allocator(Some(tree_sitter::Allocator {
+            malloc: native_malloc,
+            calloc: native_calloc,
+            realloc: native_realloc,
+            free: native_free,
+        }));
     });
 }
 
